@@ -97,10 +97,8 @@ class MainActivity : Activity() {
         root.addView(button("Numarayı elle gir") { typeLine() })
         toggle = button("Başlat") { toggleServer() }
         root.addView(toggle)
-        root.addView(button("İzinleri ver (SMS, telefon, bildirim)") { askPermissions() })
-        root.addView(button("Arka planda kapanmasın (pil ayarı)") { askBattery() })
-        // 1.2: Xiaomi / Oppo / Vivo … kendi pil yöneticisi: otomatik başlatma + 'kısıtlama yok'
-        root.addView(button("Otomatik başlatma / arka plan izni (Xiaomi, Oppo, Vivo…)") { Autostart.open(this) })
+        // 1.12: izin / pil / otomatik başlatma düğmeleri kaldırıldı — uygulama her açılışta kendisi denetler,
+        // yalnız EKSİK olanı sorar (checkSetup). Hepsi tamamsa hiçbir şey sorulmaz.
         battery = text(13f, color = Color.rgb(148, 163, 184))
         root.addView(battery)
         root.addView(button("Yeni şifre üret") {
@@ -145,8 +143,35 @@ class MainActivity : Activity() {
         log = text(13f, color = Color.rgb(203, 213, 225))
         root.addView(log)
         setContentView(ScrollView(this).apply { addView(root); setBackgroundColor(Color.rgb(15, 23, 42)) })
-        if (!hasSmsPermission()) askPermissions() else autoLine()
         handleLink(intent)
+        checkSetup()
+    }
+
+    /** 1.12: açılışta sırayla yalnız eksik olanlar: izinler → pil kısıtlaması → (Xiaomi, Oppo… bir kez) otomatik başlatma. */
+    private fun checkSetup() {
+        if (missingPermissions().isNotEmpty()) { askPermissions(); return }   // sonuç gelince checkSetup yeniden
+        autoLine()
+        if (Build.VERSION.SDK_INT >= 23 && !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
+            askBattery(); return
+        }
+        if (Autostart.needed() && !Store.autostartAsked(this)) {
+            Store.setAutostartAsked(this)
+            AlertDialog.Builder(this)
+                .setTitle("Arka planda çalışma")
+                .setMessage("${Build.MANUFACTURER} telefonlar uygulamaları arka planda kapatabiliyor. Açılacak ekranda " +
+                        "TSK SMS için 'Otomatik başlatma'yı açın ve pil ayarını 'Kısıtlama yok' yapın. Bu bir kez sorulur.")
+                .setPositiveButton("Ayarı aç") { _, _ -> Autostart.open(this) }
+                .setNegativeButton("Sonra", null)
+                .show()
+        }
+    }
+
+    private fun missingPermissions(): List<String> {
+        if (Build.VERSION.SDK_INT < 23) return emptyList()
+        val want = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE)
+        if (Build.VERSION.SDK_INT >= 26) want.add(Manifest.permission.READ_PHONE_NUMBERS)
+        if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
+        return want.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     }
 
     // 1.7: QR (kamera) ya da bağlantıya dokununca: https://app.tskservis.com/sms#r=…&k=…&n=…&p=…
@@ -230,10 +255,8 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
-        if (Build.VERSION.SDK_INT < 23) return
-        val want = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE)
-        if (Build.VERSION.SDK_INT >= 26) want.add(Manifest.permission.READ_PHONE_NUMBERS)
-        if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
+        val want = missingPermissions()                      // 1.12: yalnız verilmemiş olanlar
+        if (want.isEmpty()) return
         requestPermissions(want.toTypedArray(), 7)
     }
 
@@ -242,8 +265,15 @@ class MainActivity : Activity() {
     // kullanıcıya adım adım yol gösterilir ve Uygulama bilgileri ekranı doğrudan açılır.
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7 && !hasSmsPermission()) showRestrictedHelp()
-        if (requestCode == 7 && Store.line(this).isEmpty()) autoLine()
+        if (requestCode != 7) return
+        if (!hasSmsPermission()) { showRestrictedHelp(); return }
+        autoLine()
+        // SMS izni tamam: sıradaki eksik (pil / otomatik başlatma). Reddedilen diğer izinler bir sonraki açılışta sorulur.
+        if (Build.VERSION.SDK_INT >= 23 && !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
+            askBattery()
+        } else if (Autostart.needed() && !Store.autostartAsked(this)) {
+            checkSetup()
+        }
     }
 
     /** 1.10: numara kayıtlı değilse kendiliğinden: SIM → (bir kez) *101#. */
@@ -312,10 +342,7 @@ class MainActivity : Activity() {
     private fun askBattery() {
         if (Build.VERSION.SDK_INT < 23) return
         val pm = getSystemService(PowerManager::class.java)
-        if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            return
-        }
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return      // 1.12: zaten izinli → sorulmaz
         try {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:$packageName")))
@@ -409,7 +436,7 @@ class MainActivity : Activity() {
         lineText.text = (if (ln.isEmpty()) "— (bulunamadı)" else LineNumber.pretty(ln)) +
             (if (LineNumber.status.isNotEmpty() && !LineNumber.status.startsWith("✓")) "\n" + LineNumber.status else "")
         creds.text = "Kullanıcı: ${Store.USER}     Şifre: ${Store.password(this)}"
-        val perm = if (hasSmsPermission()) "" else "\n⚠ SMS izni verilmedi — 'İzinleri ver'e basın."
+        val perm = if (hasSmsPermission()) "" else "\n⚠ SMS izni verilmedi — uygulamayı kapatıp açınca yeniden sorulur."
         log.text = "Gönderilen: ${Store.count(this)}$perm\n\n" + Store.logText(this)
         val r = Store.remote(this)
         remoteStatus.text = when {
@@ -428,9 +455,7 @@ class MainActivity : Activity() {
         val pm = getSystemService(PowerManager::class.java)
         val freeBattery = Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(packageName)
         battery.text = (if (freeBattery) "✓ Pil kısıtlaması kaldırılmış" else
-            "⚠ Pil kısıtlaması açık — 'Arka planda kapanmasın'a basıp İzin ver deyin (yoksa SMS'ler gecikir)") +
-            (if (Autostart.needed()) "\n• ${Build.MANUFACTURER}: 'Otomatik başlatma' ekranında TSK SMS'i açın ve pil " +
-                "ayarını 'Kısıtlama yok' yapın." else "")
+            "⚠ Pil kısıtlaması açık — uygulamayı kapatıp açınca sorulur, 'İzin ver' deyin (yoksa SMS'ler gecikir)")
         battery.setTextColor(if (freeBattery) Color.rgb(34, 197, 94) else Color.rgb(245, 158, 11))
         showRecent()
     }

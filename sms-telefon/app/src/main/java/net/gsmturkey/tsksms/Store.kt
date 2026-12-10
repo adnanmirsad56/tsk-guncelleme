@@ -136,6 +136,13 @@ object Store {
     /** 1.10: *101# bir kez kendiliğinden denenir (her açılışta USSD penceresi çıkmasın). */
     fun ussdTried(ctx: Context): Boolean = p(ctx).getBoolean("ussd_tried", false)
 
+    // 1.12: Xiaomi / Oppo … otomatik başlatma ekranı (denetlenemiyor) yalnız bir kez önerilir
+    fun autostartAsked(ctx: Context): Boolean = p(ctx).getBoolean("autostart_asked", false)
+
+    fun setAutostartAsked(ctx: Context) {
+        p(ctx).edit().putBoolean("autostart_asked", true).apply()
+    }
+
     fun setUssdTried(ctx: Context) {
         p(ctx).edit().putBoolean("ussd_tried", true).apply()
     }
