@@ -163,12 +163,10 @@ class MainActivity : Activity() {
         i.data = null                                       // döndürünce ikinci kez uygulanmasın
     }
 
-    /** 1.7: TSK'daki eşleştirme QR'ını uygulama içinden okutur (Google kod tarayıcısı; kamera izni istemez). */
+    /** 1.7: TSK'daki eşleştirme QR'ını uygulama içinden okutur (Google kod tarayıcısı; kamera izni istemez).
+     *  1.11: Google tarayıcısı hata verirse (bazı telefonlarda "Failed to scan code") uygulamanın kendi kamerası açılır. */
     private fun scanQr() {
-        val fail = { why: String ->
-            Toast.makeText(this, "QR okutulamadı ($why). Telefonun kendi kamerasıyla okutup 'TSK SMS ile aç'ı da " +
-                    "seçebilirsiniz.", Toast.LENGTH_LONG).show()
-        }
+        val fail = { _: String -> scanQrCamera() }
         try {
             val opts = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
@@ -179,6 +177,33 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             fail(e.message ?: "tarayıcı yok")
         }
+    }
+
+    /** 1.11: uygulamanın kendi kamera tarayıcısı (ZXing). Kamera izni ilk seferde sorulur. */
+    private fun scanQrCamera() {
+        try {
+            com.google.zxing.integration.android.IntentIntegrator(this)
+                .setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
+                .setPrompt("TSK → Ayarlar → SMS → 'Telefonu eşleştir' QR'ını okutun")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .initiateScan()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Kamera açılamadı (${e.message ?: "hata"}). Telefonun kendi kamerasıyla okutup " +
+                    "'TSK SMS ile aç'ı seçin ya da 'Bağlantıyı yapıştır'ı kullanın.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Activity sonucu (ZXing tarayıcısı)")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val r = com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (r != null) {
+            val text = r.contents
+            if (!text.isNullOrBlank()) applyLink(text)
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun typeRemote() {

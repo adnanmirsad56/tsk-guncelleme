@@ -48,4 +48,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // 1.7: uygulama içinden QR okutma (Google kod tarayıcısı; kamera izni gerekmez)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // 1.11: Google tarayıcısı açılamazsa ("Failed to scan code" — Play Hizmetleri modülü yok / inmiyor) uygulamanın
+    // KENDİ kamera tarayıcısı (ZXing; Play Hizmetleri gerekmez, kamera izni bir kez sorulur). minSdk 23 → core 3.3.0
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
+    implementation("com.google.zxing:core:3.3.0")
 }
